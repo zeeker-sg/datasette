@@ -244,11 +244,9 @@ def refresh(force, no_restart, verbose, staging_dir):
 
 @cli.command()
 def status():
-    """Show current status of data and services"""
+    """Show current status of the Datasette data and service."""
     project_dir = Path(__file__).parent.parent
     data_dir = project_dir / "data"
-    templates_dir = project_dir / "templates"
-    static_dir = project_dir / "static"
     metadata_file = project_dir / "metadata.json"
 
     click.echo("=== Zeeker Datasette Status ===")
@@ -267,32 +265,6 @@ def status():
             size = db_file.stat().st_size / (1024 * 1024)  # MB
             mtime = datetime.fromtimestamp(db_file.stat().st_mtime)
             click.echo(f"   📁 {db_file.name} ({size:.1f}MB, modified: {mtime})")
-
-    # Check templates
-    if templates_dir.exists():
-        template_files = list(templates_dir.rglob("*.html"))
-        click.echo(f"✅ Found {len(template_files)} template file(s)")
-
-        # Check for database-specific templates
-        db_templates = [t for t in template_files if "database-" in t.name or "table-" in t.name]
-        if db_templates:
-            click.echo(f"   📄 {len(db_templates)} database-specific templates")
-    else:
-        click.echo("❌ Templates directory not found")
-
-    # Check static files
-    if static_dir.exists():
-        static_files = list(static_dir.rglob("*"))
-        static_files = [f for f in static_files if f.is_file()]
-        click.echo(f"✅ Found {len(static_files)} static file(s)")
-
-        # Check for database-specific static files
-        db_static_dir = static_dir / "databases"
-        if db_static_dir.exists():
-            db_dirs = [d for d in db_static_dir.iterdir() if d.is_dir()]
-            click.echo(f"   🎨 {len(db_dirs)} database(s) with custom assets")
-    else:
-        click.echo("❌ Static directory not found")
 
     # Check metadata
     if metadata_file.exists():

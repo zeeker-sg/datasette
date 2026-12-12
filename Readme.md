@@ -9,7 +9,8 @@ A containerised **Datasette** deployment that serves Singapore‑focused legal d
 * **One‑click deploy** – spin up Datasette with all databases already downloaded.
 * **Immutable** – data cannot be mutated from the UI or API.
 * **Simple refresh** – `scripts/manage.py refresh` pulls newer databases and restarts the container only if hashes changed.
-* **Custom look & feel** – templates, JavaScript and CSS shipped in the image.
+* **Status checks** – `scripts/manage.py status` checks databases, metadata, the Docker service, and local configuration. Frontend templates and static files are not requirements of the Datasette service.
+* **Custom look & feel** – the separate frontend service owns HTML rendering and static assets.
 * **Fully portable** – runs anywhere Docker does; no external Python required.
 
 ## Features
