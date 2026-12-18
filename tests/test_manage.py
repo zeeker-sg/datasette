@@ -369,59 +369,32 @@ class TestCliCommands:
                 assert result.exit_code == 0
                 assert "Data directory does not exist" in result.output
 
-    def test_status_command_with_data(self):
-        """Test status command with existing data"""
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_path = Path(temp_dir)
+    def test_status_command_with_data_but_no_frontend_assets(self, tmp_path, monkeypatch):
+        """An API-only Datasette deployment does not require frontend assets."""
+        monkeypatch.setattr(manage, "__file__", str(tmp_path / "scripts" / "manage.py"))
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data" / "test.db").write_bytes(b"test database content")
+        (tmp_path / "metadata.json").write_text(json.dumps({"databases": {"test": {}}}))
+        (tmp_path / ".env").touch()
 
-            # Create directory structure
-            data_dir = temp_path / "data"
-            templates_dir = temp_path / "templates"
-            static_dir = temp_path / "static"
-            metadata_file = temp_path / "metadata.json"
+        with patch("scripts.manage.subprocess.run") as mock_subprocess:
+            mock_subprocess.return_value = Mock(returncode=0, stdout="zeeker-datasette Up")
+            result = self.runner.invoke(manage.cli, ["status"])
 
-            data_dir.mkdir()
-            templates_dir.mkdir()
-            static_dir.mkdir()
-
-            # Create test files
-            (data_dir / "test.db").write_bytes(b"test database content")
-            (templates_dir / "search.html").write_text("<html>Test</html>")
-            (static_dir / "style.css").write_text("body { color: black; }")
-            metadata_file.write_text(json.dumps({"databases": {"test": {}}}))
-
-            with patch("scripts.manage.Path") as mock_path_class:
-                # Create a mock Path instance that represents the script file
-                mock_script_path = Mock()
-                mock_script_path.parent.parent = Path(temp_dir)
-
-                # Make Path(__file__) return our mock script path
-                def path_side_effect(arg):
-                    if str(arg).endswith('manage.py') or arg == '__file__':
-                        return mock_script_path
-                    else:
-                        return Path(arg)
-
-                mock_path_class.side_effect = path_side_effect
-                result = self.runner.invoke(manage.status)
-
-                assert result.exit_code == 0
-                assert "Found 1 database file(s)" in result.output
-                assert "Found 1 template file(s)" in result.output
-                assert "Metadata loaded" in result.output
+        assert result.exit_code == 0
+        assert "Found 1 database file(s)" in result.output
+        assert "Metadata loaded" in result.output
+        assert "Docker container is running" in result.output
+        assert "❌" not in result.output
 
     def test_status_command_docker_check(self):
         """Test status command Docker container check"""
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
             data_dir = temp_path / "data"
-            templates_dir = temp_path / "templates"
-            static_dir = temp_path / "static"
             metadata_file = temp_path / "metadata.json"
 
             data_dir.mkdir()
-            templates_dir.mkdir()
-            static_dir.mkdir()
             metadata_file.write_text(json.dumps({"databases": {}}))
 
             with patch("scripts.manage.Path") as mock_path_class:
@@ -855,28 +828,13 @@ class TestIntegrationScenarios:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
 
-            # Create full directory structure
             data_dir = temp_path / "data"
-            templates_dir = temp_path / "templates"
-            static_dir = temp_path / "static"
+            data_dir.mkdir()
             env_file = temp_path / ".env"
             metadata_file = temp_path / "metadata.json"
 
-            for directory in [data_dir, templates_dir, static_dir]:
-                directory.mkdir(parents=True)
-
-            # Create test files
             (data_dir / "courts.db").write_bytes(b"courts database")
             (data_dir / "parliament.db").write_bytes(b"parliament database")
-
-            (templates_dir / "search.html").write_text("<html>Index</html>")
-            (templates_dir / "database-courts.html").write_text("<html>Courts</html>")
-
-            (static_dir / "style.css").write_text("body { color: black; }")
-            (static_dir / "databases" / "courts").mkdir(parents=True)
-            (static_dir / "databases" / "courts" / "custom.css").write_text(
-                "court styles"
-            )
 
             env_file.write_text("S3_BUCKET=test-bucket\n")
 
@@ -902,9 +860,6 @@ class TestIntegrationScenarios:
 
                     assert result.exit_code == 0
                     assert "Found 2 database file(s)" in result.output
-                    assert "Found 2 template file(s)" in result.output
-                    assert "1 database-specific templates" in result.output
-                    assert "1 database(s) with custom assets" in result.output
                     assert "Metadata loaded (2 database configurations)" in result.output
                     assert "Docker container is running" in result.output
                     assert "Environment file found" in result.output
