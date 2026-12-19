@@ -508,3 +508,74 @@ async def test_no_env_token_means_no_bypass(ds, monkeypatch):
         "/testdb/articles.csv", headers={"Authorization": "Bearer "}
     )
     assert response.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# The shipped configuration
+# ---------------------------------------------------------------------------
+
+
+def _shipped_config():
+    with open("metadata.json", encoding="utf-8") as f:
+        return json.load(f)["plugins"]["strip-columns"]
+
+
+def test_shipped_metadata_matches_default_config():
+    """metadata.json and the plugin's fallback must protect the same columns:
+    the fallback is what applies if the S3 overlay replaces metadata.json."""
+    shipped = _shipped_config()
+    default = strip_columns_module.DEFAULT_CONFIG
+    assert set(shipped["default_deny_names"]) == set(default["default_deny_names"])
+    assert {
+        db: {t: set(c) for t, c in tables.items()} for db, tables in shipped["tables"].items()
+    } == {db: {t: set(c) for t, c in tables.items()} for db, tables in default["tables"].items()}
+
+
+@pytest.fixture(scope="module")
+def judgements_ds(tmp_path_factory):
+    """A zeeker-judgements stand-in served with the shipped strip-columns config."""
+    path = tmp_path_factory.mktemp("principles") / "zeeker-judgements.db"
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE citation_principles (
+            id TEXT PRIMARY KEY,
+            cited_case TEXT,
+            key_principle TEXT,
+            issue TEXT,
+            caution TEXT
+        );
+        INSERT INTO citation_principles VALUES
+            ('p1', 'Alpha v Beta [2001] 1 SLR 1', 'SECRET quoted principle',
+             'Whether X', 'Unverified');
+        CREATE VIRTUAL TABLE citation_principles_fts USING fts5(
+            cited_case, key_principle, content='citation_principles', content_rowid='rowid'
+        );
+        INSERT INTO citation_principles_fts(citation_principles_fts) VALUES ('rebuild');
+        """
+    )
+    conn.commit()
+    conn.close()
+    metadata = {"allow_sql": False, "plugins": {"strip-columns": _shipped_config()}}
+    return Datasette([str(path)], metadata=metadata, settings=dict(SETTINGS))
+
+
+@pytest.mark.asyncio
+async def test_citation_principles_key_principle_is_stripped(judgements_ds):
+    response = await judgements_ds.client.get(
+        "/zeeker-judgements/citation_principles.json?_shape=array"
+    )
+    assert response.status_code == 200
+    assert "SECRET" not in response.text
+    (row,) = response.json()
+    assert "key_principle" not in row
+    assert row["cited_case"] == "Alpha v Beta [2001] 1 SLR 1"
+    assert row["caution"] == "Unverified"
+
+
+@pytest.mark.asyncio
+async def test_citation_principles_csv_and_fts_blocked(judgements_ds):
+    csv = await judgements_ds.client.get("/zeeker-judgements/citation_principles.csv")
+    assert csv.status_code == 403
+    fts = await judgements_ds.client.get("/zeeker-judgements/citation_principles_fts.json")
+    assert fts.status_code == 403

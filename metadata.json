@@ -309,7 +309,8 @@
         },
         "zeeker-judgements": {
           "judgments": ["content_text"],
-          "judgments_fragments": ["content_text", "html_raw", "footnote_text"]
+          "judgments_fragments": ["content_text", "html_raw", "footnote_text"],
+          "citation_principles": ["key_principle"]
         },
         "pdpc": {
           "enforcement_decisions_fragments": ["text"]
