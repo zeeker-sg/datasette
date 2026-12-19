@@ -178,14 +178,22 @@ if ! docker pull -q "$FE_REF"; then
   [ "$MODE" = "defer" ] && defer_recorded "intended frontend ref not pullable yet: $FE_REF (not published at this commit's state)"
   fail_recorded "could not pull frontend release ref: $FE_REF"
 fi
-if ! DS_DIGEST="$(docker buildx imagetools inspect "$DS_REF" 2>/dev/null | awk '/^Digest:/ {print $2; exit}')"; then
+# Digest extraction: capture buildx output to a variable FIRST, then parse —
+# never `buildx inspect | awk '{...; exit}'`. Under `set -o pipefail` awk's
+# early exit races buildx's remaining writes: buildx takes SIGPIPE, the
+# pipeline exits 141, and the gate records a false "registry inspect failed"
+# for a ref it just pulled and whose digest the evidence file shows anyway
+# (intermittent master reds since 2026-12-09, e.g. runs for 2af56e74/7b5422f6).
+if ! DS_RAW="$(docker buildx imagetools inspect "$DS_REF" 2>/dev/null)"; then
   [ "$MODE" = "defer" ] && defer_recorded "registry inspect failed for datasette ref: $DS_REF"
   fail_recorded "registry inspect failed for datasette ref: $DS_REF"
 fi
-if ! FE_DIGEST="$(docker buildx imagetools inspect "$FE_REF" 2>/dev/null | awk '/^Digest:/ {print $2; exit}')"; then
+DS_DIGEST="$(awk '/^Digest:/ {print $2; exit}' <<<"$DS_RAW")"
+if ! FE_RAW="$(docker buildx imagetools inspect "$FE_REF" 2>/dev/null)"; then
   [ "$MODE" = "defer" ] && defer_recorded "registry inspect failed for frontend ref: $FE_REF"
   fail_recorded "registry inspect failed for frontend ref: $FE_REF"
 fi
+FE_DIGEST="$(awk '/^Digest:/ {print $2; exit}' <<<"$FE_RAW")"
 if [ -z "$DS_DIGEST" ] || [ -z "$FE_DIGEST" ]; then
   [ "$MODE" = "defer" ] && defer_recorded "registry digests unreadable (empty) for: $DS_REF / $FE_REF"
   fail_recorded "could not read registry digests for: $DS_REF / $FE_REF"
