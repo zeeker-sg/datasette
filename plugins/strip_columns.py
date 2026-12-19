@@ -139,6 +139,11 @@ DEFAULT_CONFIG = {
             # zeeker-sg/judgements PR #28): searchable, never served.
             "citation_principles": ["key_principle"],
         },
+        # Hansard report text: Parliament's, whose terms restrict reproduction.
+        # content_text is denied by default too; this makes it explicit.
+        "sg-parliament": {
+            "hansard_reports": ["content_text"],
+        },
         "pdpc": {
             "enforcement_decisions_fragments": ["text"],
         },
