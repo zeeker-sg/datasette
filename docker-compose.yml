@@ -12,7 +12,7 @@ services:
   zeeker-datasette:
     # Governance: run the CI-published image pinned to an immutable sha tag,
     # NOT a local ad-hoc build. Update the tag by merging the next sha via PR.
-    image: ghcr.io/zeeker-sg/zeeker-datasette:sha-bf32f3502768a459ef3a1a80a675f9b8003fa1c4
+    image: ghcr.io/zeeker-sg/zeeker-datasette:sha-2af56e74399b0c95b9d5b39eb72e1707f6e9e270
     container_name: zeeker-datasette
     # NOTE: no `ports:` — internal-only (REQ-internal-only-datasette-exposure).
     # Reachable from caddy as `zeeker-datasette:8001` via the default
@@ -49,7 +49,7 @@ services:
 
   frontend:
     # Governance: CI-published image, immutable sha tag (same commit as datasette).
-    image: ghcr.io/zeeker-sg/zeeker-frontend:sha-bf32f3502768a459ef3a1a80a675f9b8003fa1c4
+    image: ghcr.io/zeeker-sg/zeeker-frontend:sha-2af56e74399b0c95b9d5b39eb72e1707f6e9e270
     container_name: zeeker-frontend
     # No ports published — reachable only at `frontend:8000` internally.
     # No `./data` volume mount — REQ-frontend-data-via-http makes this
