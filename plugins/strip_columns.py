@@ -136,6 +136,11 @@ DEFAULT_CONFIG = {
             "judgments": ["content_text"],
             "judgments_fragments": ["content_text", "html_raw", "footnote_text"],
         },
+        # Hansard report text: Parliament's, whose terms restrict reproduction.
+        # content_text is denied by default too; this makes it explicit.
+        "sg-parliament": {
+            "hansard_reports": ["content_text"],
+        },
         "pdpc": {
             "enforcement_decisions_fragments": ["text"],
         },
