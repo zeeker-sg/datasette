@@ -508,3 +508,138 @@ async def test_no_env_token_means_no_bypass(ds, monkeypatch):
         "/testdb/articles.csv", headers={"Authorization": "Bearer "}
     )
     assert response.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# sg-parliament (Hansard index) with the shipped configuration
+# ---------------------------------------------------------------------------
+
+
+def _shipped_strip_config():
+    with open("metadata.json", encoding="utf-8") as f:
+        return json.load(f)["plugins"]["strip-columns"]
+
+
+def test_sg_parliament_protected_in_metadata_and_default_config():
+    """Both copies name the Hansard text column; the fallback is what applies
+    if the S3 overlay replaces metadata.json."""
+    shipped = _shipped_strip_config()["tables"]["sg-parliament"]
+    default = strip_columns_module.DEFAULT_CONFIG["tables"]["sg-parliament"]
+    assert shipped == default == {"hansard_reports": ["content_text"]}
+
+
+@pytest.fixture(scope="module")
+def parliament_ds(tmp_path_factory):
+    path = tmp_path_factory.mktemp("hansard") / "sg-parliament.db"
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE hansard_reports (
+            id TEXT PRIMARY KEY,
+            title TEXT,
+            zeeker_summary TEXT,
+            content_text TEXT,
+            source_url TEXT
+        );
+        INSERT INTO hansard_reports VALUES
+            ('r1', 'Evidence (Amendment) Bill', 'Zeeker summary.',
+             'SECRET words of the record', 'https://openhansard.sg/reports/bill-1');
+        CREATE VIRTUAL TABLE hansard_reports_fts USING fts5(
+            title, content_text, content='hansard_reports', content_rowid='rowid'
+        );
+        INSERT INTO hansard_reports_fts(hansard_reports_fts) VALUES ('rebuild');
+        """
+    )
+    conn.commit()
+    conn.close()
+    metadata = {"allow_sql": False, "plugins": {"strip-columns": _shipped_strip_config()}}
+    return Datasette([str(path)], metadata=metadata, settings=dict(SETTINGS))
+
+
+@pytest.mark.asyncio
+async def test_sg_parliament_text_is_stripped(parliament_ds):
+    r = await parliament_ds.client.get("/sg-parliament/hansard_reports.json?_shape=array")
+    assert r.status_code == 200
+    assert "SECRET" not in r.text
+    (row,) = r.json()
+    assert "content_text" not in row
+    assert row["zeeker_summary"] == "Zeeker summary."
+
+
+@pytest.mark.asyncio
+async def test_sg_parliament_csv_and_fts_blocked(parliament_ds):
+    csv = await parliament_ds.client.get("/sg-parliament/hansard_reports.csv")
+    assert csv.status_code == 403
+    fts = await parliament_ds.client.get("/sg-parliament/hansard_reports_fts.json")
+    assert fts.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# The shipped configuration
+# ---------------------------------------------------------------------------
+
+
+def _shipped_config():
+    with open("metadata.json", encoding="utf-8") as f:
+        return json.load(f)["plugins"]["strip-columns"]
+
+
+def test_shipped_metadata_matches_default_config():
+    """metadata.json and the plugin's fallback must protect the same columns:
+    the fallback is what applies if the S3 overlay replaces metadata.json."""
+    shipped = _shipped_config()
+    default = strip_columns_module.DEFAULT_CONFIG
+    assert set(shipped["default_deny_names"]) == set(default["default_deny_names"])
+    assert {
+        db: {t: set(c) for t, c in tables.items()} for db, tables in shipped["tables"].items()
+    } == {db: {t: set(c) for t, c in tables.items()} for db, tables in default["tables"].items()}
+
+
+@pytest.fixture(scope="module")
+def judgements_ds(tmp_path_factory):
+    """A zeeker-judgements stand-in served with the shipped strip-columns config."""
+    path = tmp_path_factory.mktemp("principles") / "zeeker-judgements.db"
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE citation_principles (
+            id TEXT PRIMARY KEY,
+            cited_case TEXT,
+            key_principle TEXT,
+            issue TEXT,
+            caution TEXT
+        );
+        INSERT INTO citation_principles VALUES
+            ('p1', 'Alpha v Beta [2001] 1 SLR 1', 'SECRET quoted principle',
+             'Whether X', 'Unverified');
+        CREATE VIRTUAL TABLE citation_principles_fts USING fts5(
+            cited_case, key_principle, content='citation_principles', content_rowid='rowid'
+        );
+        INSERT INTO citation_principles_fts(citation_principles_fts) VALUES ('rebuild');
+        """
+    )
+    conn.commit()
+    conn.close()
+    metadata = {"allow_sql": False, "plugins": {"strip-columns": _shipped_config()}}
+    return Datasette([str(path)], metadata=metadata, settings=dict(SETTINGS))
+
+
+@pytest.mark.asyncio
+async def test_citation_principles_key_principle_is_stripped(judgements_ds):
+    response = await judgements_ds.client.get(
+        "/zeeker-judgements/citation_principles.json?_shape=array"
+    )
+    assert response.status_code == 200
+    assert "SECRET" not in response.text
+    (row,) = response.json()
+    assert "key_principle" not in row
+    assert row["cited_case"] == "Alpha v Beta [2001] 1 SLR 1"
+    assert row["caution"] == "Unverified"
+
+
+@pytest.mark.asyncio
+async def test_citation_principles_csv_and_fts_blocked(judgements_ds):
+    csv = await judgements_ds.client.get("/zeeker-judgements/citation_principles.csv")
+    assert csv.status_code == 403
+    fts = await judgements_ds.client.get("/zeeker-judgements/citation_principles_fts.json")
+    assert fts.status_code == 403

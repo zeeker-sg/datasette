@@ -93,11 +93,30 @@ data.zeeker.sg {
     # and must NEVER enter the shared CDN cache (the datasette-side
     # cache_headers plugin marks them no-store; this matcher must not
     # overwrite that).
+    #
+    # 2026-12-21 cache-poison fix (staged for review, #zeeker thread
+    # 1797816879.325449): the old unconditional
+    #   header @cacheable Cache-Control "public, max-age=3600, s-maxage=86400"
+    # stamped that value on EVERY matching path — including Caddy's own
+    # 502s (upstream restart windows, 8x/day) and upstream 5xx — so
+    # Cloudflare cached error pages at the edge for up to 24h (observed
+    # 2026-12-10: 502 served from the edge ~25 min after origin recovered,
+    # until purged). The replace form below rewrites ONLY the
+    # cache_headers.py plugin's exact public 1h header to the deliberate
+    # 24h CDN TTL, and only on 2xx; it is a no-op on errors (no header /
+    # plugin no-store), on internal /-/ routes (plugin no-store) and on
+    # auth'd requests (matcher excludes them). Errors can no longer be
+    # cacheable. Verified in caddy:2.11.2-alpine with a local 8-assertion
+    # rig (see review notes): 502/503 leave with no cacheable header,
+    # 200 -> exactly one header, auth'd variants untouched.
     @cacheable {
         path *.json *.csv
         not header Authorization *
     }
-    header @cacheable Cache-Control "public, max-age=3600, s-maxage=86400"
+    header @cacheable {
+        Cache-Control "^public, max-age=300, s-maxage=3600$" "public, max-age=3600, s-maxage=86400"
+        match status 2xx
+    }
 
     # Same suffix matcher as dev. `path *.json *.csv` + `path /-/*`
     # are OR'd per caddyserver.com/docs/caddyfile/matchers.
